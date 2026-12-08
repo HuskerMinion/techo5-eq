@@ -1,0 +1,5 @@
+techo5-eq
+techo5-eq-*
+*.png
+bin/
+eq.json
