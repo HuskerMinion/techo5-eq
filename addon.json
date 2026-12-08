@@ -1,0 +1,42 @@
+{
+  "id": "techo5-eq",
+  "version": "0.1.0",
+  "command": ["techo5-eq"],
+  "ports": [],
+  "root": false,
+  "memory_mb": 16,
+  "api": 1,
+  "capabilities": ["entities", "screen", "sound.tone"],
+  "entities": [
+    {
+      "domain": "number",
+      "id": "low_mid",
+      "name": "Low mid (500 Hz)",
+      "icon": "mdi:tune-vertical",
+      "unit": "dB",
+      "min": -6,
+      "max": 6,
+      "step": 1
+    },
+    {
+      "domain": "number",
+      "id": "mid",
+      "name": "Mid (1.2 kHz)",
+      "icon": "mdi:tune-vertical",
+      "unit": "dB",
+      "min": -6,
+      "max": 6,
+      "step": 1
+    },
+    {
+      "domain": "number",
+      "id": "high_mid",
+      "name": "High mid (3 kHz)",
+      "icon": "mdi:tune-vertical",
+      "unit": "dB",
+      "min": -6,
+      "max": 6,
+      "step": 1
+    }
+  ]
+}
