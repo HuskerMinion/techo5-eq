@@ -27,13 +27,15 @@ limit. If multiple bands are pushed to `+6 dB` together, overlapping peaks are g
 
 Install **Mid EQ** (`techo5-eq`) from TECHO5's add-on catalog on the device's setup page.
 
-- **Capabilities**: `entities`, `screen`, `sound.tone`
-- **Catalog requires**: `api1`, `screen1`, `sound1`
+- **Echo Shows and the Echo Spot** (`addon.json`): capabilities `entities`, `screen`, `sound.tone`;
+  the catalog requires `api1`, `screen1`, `sound1`
+- **Echo Dots and the Echo 2nd gen** (`addon-dot.json`, from 0.1.1): the same add-on without the
+  `screen` capability, since they have no screen; capabilities `entities`, `sound.tone`; the catalog
+  requires `api1`, `sound1`
 - **Memory**: 16 MB, unprivileged (`root: false`), no open ports
 
 On Echo Shows and the Echo Spot, open the **Add-ons** tab (or ring menu) to use the three band
-steppers and the **Flat** button. On a device without a screen (such as an Echo Dot, where screen ops
-answer `unavailable`), the add-on automatically falls back to running headless with its Home
+steppers and the **Flat** button. On the Dots and the Echo 2nd gen, the bands are set from their Home
 Assistant entities.
 
 ## Home Assistant entities
