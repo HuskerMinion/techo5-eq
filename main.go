@@ -37,6 +37,9 @@ const (
 	stateFileName = "eq.json"
 	saveDebounce  = 2 * time.Second
 	opTimeout     = 5 * time.Second
+	// toneRetryDelay is how long after a rate_limited tone.set or tone.clear the add-on tries once
+	// more with the current bands; tone.set refills one call every 250 ms, so one is free by then.
+	toneRetryDelay = 300 * time.Millisecond
 
 	blockValues = "values"
 	btnFlat     = "flat"
@@ -390,6 +393,10 @@ type controller struct {
 	saver     *debouncedSaver
 	bands     Bands
 	hasScreen bool
+
+	// retry is the one pending re-apply after the daemon refused tone.set or tone.clear for its
+	// rate limit, or nil when none is due.
+	retry timer
 }
 
 func newController(api deviceAPI, saver *debouncedSaver, initial Bands) *controller {
@@ -397,6 +404,38 @@ func newController(api deviceAPI, saver *debouncedSaver, initial Bands) *control
 		api:   api,
 		saver: saver,
 		bands: initial.Clamped(),
+	}
+}
+
+// retryC returns the pending tone retry's channel, or nil when no retry is due.
+func (c *controller) retryC() <-chan time.Time {
+	if c.retry == nil {
+		return nil
+	}
+	return c.retry.C()
+}
+
+// scheduleRetry arms one retry of the current bands; further refusals while it is pending
+// do not add more.
+func (c *controller) scheduleRetry() {
+	if c.retry == nil {
+		c.retry = c.saver.clk.NewTimer(toneRetryDelay)
+	}
+}
+
+func (c *controller) cancelRetry() {
+	if c.retry != nil {
+		c.retry.Stop()
+		c.retry = nil
+	}
+}
+
+// retryTone applies the bands as they are now, after a rate-limit refusal; a new refusal arms
+// one more retry.
+func (c *controller) retryTone(ctx context.Context) {
+	c.retry = nil
+	if err := c.applyTone(ctx); err != nil {
+		log.Printf("%v", err)
 	}
 }
 
@@ -429,22 +468,32 @@ func (c *controller) init(ctx context.Context) error {
 
 func (c *controller) applyTone(ctx context.Context) error {
 	filters := buildFilters(c.bands)
+	op := "tone.set"
+	var err error
 	if len(filters) == 0 {
-		if err := c.api.ClearTone(ctx); err != nil {
-			return fmt.Errorf("tone.clear: %w", err)
-		}
-		return nil
+		op = "tone.clear"
+		err = c.api.ClearTone(ctx)
+	} else {
+		err = c.api.SetTone(ctx, filters)
 	}
-	if err := c.api.SetTone(ctx, filters); err != nil {
+	switch {
+	case err == nil:
+		// The speaker now has the current bands, so an older pending retry has nothing to do.
+		c.cancelRetry()
+		return nil
+	case addonapi.CodeOf(err) == addonapi.CodeRateLimited:
+		// Too many changes in a short time: try once more with the bands as they are then, so
+		// the speaker ends on the same values Home Assistant shows.
+		log.Printf("%s refused by the rate limit, retrying in %v: %v", op, toneRetryDelay, err)
+		c.scheduleRetry()
+		return nil
+	case op == "tone.set" && addonapi.CodeOf(err) == addonapi.CodeBusy:
 		// Another add-on may already hold sound.tone; log and stay alive so a later adjustment can
 		// try again once the other add-on releases it.
-		if addonapi.CodeOf(err) == addonapi.CodeBusy {
-			log.Printf("sound.tone is held by another add-on: %v", err)
-			return nil
-		}
-		return fmt.Errorf("tone.set: %w", err)
+		log.Printf("sound.tone is held by another add-on: %v", err)
+		return nil
 	}
-	return nil
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 func (c *controller) patchBlock(ctx context.Context, id string, blk addonapi.Block) {
@@ -651,6 +700,10 @@ func run(ctx context.Context) error {
 			if err := saver.Flush(); err != nil {
 				log.Printf("save state: %v", err)
 			}
+		case <-ctrl.retryC():
+			opCtx, cancel := context.WithTimeout(ctx, opTimeout)
+			ctrl.retryTone(opCtx)
+			cancel()
 		case <-client.Done():
 			return nil
 		case <-ctx.Done():

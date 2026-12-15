@@ -20,8 +20,14 @@ page), the add-on calls `tone.clear` so the device's audio output is completely 
 
 `Q = 1.5` (~0.95 octaves wide) keeps each band broad and natural across the ~1.3-octave spacing
 between centers without letting neighboring skirts pile up past `sound1`'s `+6 dB` combined-boost
-limit. If multiple bands are pushed to `+6 dB` together, overlapping peaks are gently trimmed in
-`0.5 dB` steps so the combined response stays within the device's `+6 dB` ceiling.
+limit. When several bands are boosted together, their peaks add up; the add-on then trims the
+band nearest the combined peak in `0.5 dB` steps until the total stays within the device's
+`+6 dB` ceiling. The numbers in Home Assistant and on the page keep showing what you set, not the
+trimmed values: for example, `+6/+6/+6` shows as set but plays as `+5/+5/+5.5`.
+
+If you change the bands very quickly (TECHO5 accepts about 4 tone changes a second, with a short
+burst of 10), the device may turn some changes away; the add-on then tries once more about 300 ms
+later with the latest values, so the sound always ends on what the numbers show.
 
 ## Install
 
@@ -40,12 +46,16 @@ Assistant entities.
 
 ## Home Assistant entities
 
-TECHO5 creates three `number` entities (`-6` to `+6 dB`, step `1`, unit `dB`) prefixed with the
-device name and `addon_techo5_eq_`:
+TECHO5 creates three `number` entities (`-6` to `+6 dB`, step `1`, unit `dB`). Each is named after
+the add-on and the band (for example "Mid EQ Low mid (500 Hz)"), and Home Assistant builds the
+entity IDs from those names, after the device name:
 
-- `number.<device>_addon_techo5_eq_low_mid` — Low mid (500 Hz)
-- `number.<device>_addon_techo5_eq_mid` — Mid (1.2 kHz)
-- `number.<device>_addon_techo5_eq_high_mid` — High mid (3 kHz)
+- `number.<device>_mid_eq_low_mid_500_hz` — Low mid (500 Hz)
+- `number.<device>_mid_eq_mid_1_2_khz` — Mid (1.2 kHz)
+- `number.<device>_mid_eq_high_mid_3_khz` — High mid (3 kHz)
+
+If you renamed the device or an entity, or an ID was already taken, Home Assistant's IDs differ;
+look the entities up on the device's page in Home Assistant.
 
 Changes made in Home Assistant and on the device screen stay in sync in both directions.
 

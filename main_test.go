@@ -164,6 +164,18 @@ type fakeDevice struct {
 	closeScreen int
 
 	setSceneErr error
+	// refuseTone refuses that many coming tone.set/tone.clear calls with rate_limited.
+	refuseTone int
+	refused    int
+}
+
+func (f *fakeDevice) rateLimited() error {
+	if f.refuseTone > 0 {
+		f.refuseTone--
+		f.refused++
+		return addonapi.Errorf(addonapi.CodeRateLimited, "tone.set at most %d times a second", addonapi.ToneSetsPerSecond)
+	}
+	return nil
 }
 
 type entityCall struct {
@@ -178,6 +190,9 @@ type patchCall struct {
 }
 
 func (f *fakeDevice) SetTone(_ context.Context, filters []addonapi.ToneFilter) error {
+	if err := f.rateLimited(); err != nil {
+		return err
+	}
 	if err := addonapi.ValidToneFilters(filters); err != nil {
 		return err
 	}
@@ -187,6 +202,9 @@ func (f *fakeDevice) SetTone(_ context.Context, filters []addonapi.ToneFilter) e
 }
 
 func (f *fakeDevice) ClearTone(_ context.Context) error {
+	if err := f.rateLimited(); err != nil {
+		return err
+	}
 	f.clearTones++
 	return nil
 }
@@ -597,5 +615,79 @@ func TestDebouncedSaver(t *testing.T) {
 	}
 	if len(writes) != 2 {
 		t.Fatalf("duplicate write after Flush: %+v", writes)
+	}
+}
+
+// TestRateLimitedToneRetries checks that tone calls the daemon refuses for its rate limit end with
+// the current bands applied: one coalesced retry, canceled by a later successful apply.
+func TestRateLimitedToneRetries(t *testing.T) {
+	ctx := context.Background()
+	dev := &fakeDevice{}
+	clk := newFakeClock()
+	saver := newDebouncedSaver(clk, saveDebounce, Bands{}, func(Bands) error { return nil })
+	ctrl := newController(dev, saver, Bands{})
+	if err := ctrl.init(ctx); err != nil {
+		t.Fatalf("init failed: %v", err)
+	}
+
+	// A burst: the daemon refuses the next three changes.
+	dev.refuseTone = 3
+	ctrl.setBand(ctx, "low_mid", 4, true)
+	ctrl.setBand(ctx, "low_mid", -2, true)
+	ctrl.setBand(ctx, "mid", 3, true)
+	if dev.refused != 3 || len(dev.setTones) != 0 {
+		t.Fatalf("refused=%d setTones=%d, want 3 and 0", dev.refused, len(dev.setTones))
+	}
+	if n := len(clk.timers); n != 2 { // the saver's and one retry
+		t.Fatalf("%d timers armed, want 2 (save + one coalesced retry)", n)
+	}
+	select {
+	case <-ctrl.retryC():
+		t.Fatal("retry fired before its delay")
+	default:
+	}
+	clk.Advance(toneRetryDelay)
+	select {
+	case <-ctrl.retryC():
+		ctrl.retryTone(ctx)
+	default:
+		t.Fatal("retry did not fire after its delay")
+	}
+	want := buildFilters(Bands{LowMid: -2, Mid: 3})
+	if len(dev.setTones) != 1 || !reflect.DeepEqual(dev.setTones[0], want) {
+		t.Fatalf("after retry setTones=%+v, want one call with %+v", dev.setTones, want)
+	}
+	if ctrl.retryC() != nil {
+		t.Fatal("a retry is still pending after a successful apply")
+	}
+
+	// A refused retry arms one more; a successful change before it fires cancels it.
+	dev.refuseTone = 1
+	ctrl.setBand(ctx, "high_mid", 2, true)
+	if ctrl.retryC() == nil {
+		t.Fatal("no retry armed after a refusal")
+	}
+	ctrl.setBand(ctx, "high_mid", 1, true)
+	if ctrl.retryC() != nil {
+		t.Fatal("successful apply did not cancel the pending retry")
+	}
+	want = buildFilters(Bands{LowMid: -2, Mid: 3, HighMid: 1})
+	if last := dev.setTones[len(dev.setTones)-1]; !reflect.DeepEqual(last, want) {
+		t.Fatalf("last setTone=%+v, want %+v", last, want)
+	}
+
+	// tone.clear refused (back to flat) is retried as a clear.
+	dev.refuseTone = 1
+	ctrl.resetFlat(ctx)
+	clears := dev.clearTones
+	clk.Advance(toneRetryDelay)
+	select {
+	case <-ctrl.retryC():
+		ctrl.retryTone(ctx)
+	default:
+		t.Fatal("tone.clear retry did not fire")
+	}
+	if dev.clearTones != clears+1 {
+		t.Fatalf("clearTones=%d, want %d after the retry", dev.clearTones, clears+1)
 	}
 }
