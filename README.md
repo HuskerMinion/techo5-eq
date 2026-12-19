@@ -34,10 +34,10 @@ later with the latest values, so the sound always ends on what the numbers show.
 Install **Mid EQ** (`techo5-eq`) from TECHO5's add-on catalog on the device's setup page.
 
 - **Echo Shows and the Echo Spot** (`addon.json`): capabilities `entities`, `screen`, `sound.tone`;
-  the catalog requires `api1`, `screen1`, `sound1`
+  the catalog requires `api1`, `screen1`, `sound1`, `category1`, `place1`
 - **Echo Dots and the Echo 2nd gen** (`addon-dot.json`, from 0.1.1): the same add-on without the
   `screen` capability, since they have no screen; capabilities `entities`, `sound.tone`; the catalog
-  requires `api1`, `sound1`
+  requires `api1`, `sound1`, `category1`, `place1`
 - **Memory**: 16 MB, unprivileged (`root: false`), no open ports
 
 On Echo Shows and the Echo Spot, open the **Add-ons** tab (or ring menu) to use the three band
@@ -50,9 +50,18 @@ TECHO5 creates three `number` entities (`-6` to `+6 dB`, step `1`, unit `dB`). E
 the add-on and the band (for example "Mid EQ Low mid (500 Hz)"), and Home Assistant builds the
 entity IDs from those names, after the device name:
 
-- `number.<device>_mid_eq_low_mid_500_hz` — Low mid (500 Hz)
-- `number.<device>_mid_eq_mid_1_2_khz` — Mid (1.2 kHz)
-- `number.<device>_mid_eq_high_mid_3_khz` — High mid (3 kHz)
+- `number.<device>_playback_mid_eq_low_mid_500_hz` — Low mid (500 Hz)
+- `number.<device>_playback_mid_eq_mid_1_2_khz` — Mid (1.2 kHz)
+- `number.<device>_playback_mid_eq_high_mid_3_khz` — High mid (3 kHz)
+
+From 0.1.4 on the Echo Shows and the Echo Spot, and from 0.1.5 on the Echo Dots and the Echo 2nd gen
+(a catalog lists each version once), installed from the catalog, they are under **Configuration** on
+the device's **Playback** page, beside Bass and Treble. This needs TECHO5 v1.6.80 on the Echo Shows,
+v1.4.80 on the Echo Spot and v1.0.107 or newer on the Dots and the Echo 2nd gen; older firmware keeps
+the earlier version. Home Assistant builds the IDs above for a new install. Recent Home Assistant moves
+an entity it already knows there and keeps its ID (not yet checked on a live Home Assistant), so
+installs from 0.1.3 or older keep `number.<device>_mid_eq_low_mid_500_hz` and so on, without
+`playback_`. An add-on installed by hand stays on the device's own page.
 
 If you renamed the device or an entity, or an ID was already taken, Home Assistant's IDs differ;
 look the entities up on the device's page in Home Assistant.
